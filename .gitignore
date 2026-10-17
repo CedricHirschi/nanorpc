@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+#
+# SPDX-License-Identifier: Zlib
+
+*.pb.h
+*.pb.c
+*_pb2.py
+*_pb2.pyi
+__pycache__/

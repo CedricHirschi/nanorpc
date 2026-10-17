@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+#
+# SPDX-License-Identifier: Zlib
+
+[submodule "nanopb"]
+	path = nanopb
+	url = https://github.com/nanopb/nanopb

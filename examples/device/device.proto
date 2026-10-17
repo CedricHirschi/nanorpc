@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+//
+// SPDX-License-Identifier: Zlib
+
+syntax = "proto3";
+
+package device;
+
+service Device {
+  rpc ReadRegister (ReadRegisterRequest)   returns (ReadRegisterResponse);
+  rpc WriteRegister(WriteRegisterRequest)  returns (WriteRegisterResponse);
+  rpc Reset(ResetRequest)                  returns (ResetResponse);
+}
+
+message ReadRegisterRequest {
+  uint32 address = 1;
+}
+
+message ReadRegisterResponse {
+  uint32 value = 1;
+}
+
+message WriteRegisterRequest {
+  uint32 address = 1;
+  uint32 value = 2;
+}
+
+message WriteRegisterResponse {}
+
+enum ResetCode {
+  UNKNOWN = 0;
+  SOFT = 1;
+  HARD = 2;
+}
+
+message ResetRequest {
+  ResetCode code = 1;
+}
+
+message ResetInner {
+  ResetCode code = 1;
+  uint32 timestamp = 2;
+  string reason = 3;
+}
+
+message ResetResponse {
+  ResetInner inner = 1;
+}

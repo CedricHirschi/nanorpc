@@ -1,0 +1,274 @@
+<!--
+SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+
+SPDX-License-Identifier: Zlib
+-->
+
+# nanorpc
+
+nanorpc turns a proto3 `service` into a batched request/response RPC for
+microcontrollers. The server side is C on top of [nanopb](https://github.com/nanopb/nanopb),
+with all storage statically allocated. The client side can be any language with
+protobuf support; the example uses Python. nanorpc does not care about the
+transport: the generated `handle()` function takes request bytes and writes
+response bytes, so UART, USB, TCP or anything else works.
+
+## How it works
+
+Write an ordinary service:
+
+```proto
+syntax = "proto3";
+
+package device;
+
+service Device {
+  rpc ReadRegister (ReadRegisterRequest)   returns (ReadRegisterResponse);
+  rpc WriteRegister(WriteRegisterRequest)  returns (WriteRegisterResponse);
+  rpc Reset(ResetRequest)                  returns (ResetResponse);
+}
+```
+
+`nanorpc.py device.proto` generates:
+
+| File | Contents |
+| --- | --- |
+| `device.rpc.proto` | Wire messages for each service (below) |
+| `device.rpc.options` | nanopb `max_count` for the command and result lists |
+| `device.rpc.server.h/.c` | Handler table, workspace and `handle()` function |
+
+Each service `X` becomes one request that carries a batch of commands, and one
+response with a result for each command:
+
+```proto
+message DeviceCommand {
+  oneof op {
+    .device.ReadRegisterRequest read_register = 2;
+    .device.WriteRegisterRequest write_register = 3;
+    .device.ResetRequest reset = 4;
+  }
+}
+
+message DeviceRequest {
+  uint32 id = 1;
+  bool stop_on_error = 2;
+  repeated DeviceCommand commands = 4;
+}
+
+message DeviceResult {
+  .nanorpc.Status status = 1;
+  oneof op { /* the matching responses */ }
+}
+
+message DeviceResponse {
+  uint32 id = 1;
+  bool stop_on_error = 2;
+  .nanorpc.Status status = 3;
+  repeated DeviceResult results = 4;
+}
+```
+
+Batch rules:
+
+- Commands run in order. The response echoes `id` and has one result for each command.
+- A failing command gets its error code in its `status` and no payload.
+- With `stop_on_error` set, the commands after the first failure are skipped and get `ECANCELED`.
+- The response `status` is the first error in the batch, or `OK`. An empty batch returns `EINVAL`.
+- If the request can't be decoded (`EBADMSG`) or the response doesn't fit in the
+  buffer (`EMSGSIZE`), the server sends a response that carries only a status.
+
+Status codes (`nanorpc.Status` in `nanorpc.proto`) use Linux errno numbers. The
+server converts errno codes to these by name, so the values are the same on
+platforms with different numbering, such as newlib. Codes not in the enum are
+sent as their raw platform value.
+
+## Quick start
+
+```sh
+git clone --recursive https://github.com/CedricHirschi/nanorpc.git    # or: git submodule update --init
+cd examples/device
+make run
+```
+
+This needs `make`, `gcc` and [uv](https://docs.astral.sh/uv/). uv provides
+`protobuf` and `grpcio-tools`, so you don't need to install them. `make run`
+builds a TCP server on port 12345 and runs the Python client against it:
+
+```
+Response 42:
+  Status: OK
+  Result:
+    Status: OK
+    Type: write_register
+  Result:
+    Status: OK
+    Type: read_register
+    Read value: 0x00000008
+  Result:
+    Status: OK
+    Type: reset
+    Reset code: HARD
+    ...
+```
+
+## Using it in your project
+
+### With make
+
+Include `nanorpc.mk`. It works out its own location and includes nanopb's
+`extra/nanopb.mk`, so you don't need to set any paths:
+
+```make
+BUILD = build
+
+NANORPC_PROTOS = device         # services in the current directory, without .proto
+NANORPC_BUILD = $(BUILD)
+include path/to/nanorpc/nanorpc.mk
+
+SERVER_SRC = server.c device.c $(NANORPC_CORE) $(NANORPC_GEN_C)
+
+all: $(BUILD)/server $(NANORPC_GEN_PY)
+
+$(BUILD)/server: $(SERVER_SRC) $(NANORPC_DIR)/nanorpc.h $(NANORPC_GEN_H)
+	gcc -o $@ $(SERVER_SRC) -I. $(NANORPC_INC)
+```
+
+| Variable | |
+| --- | --- |
+| `NANORPC_PROTOS` | In: service protos to generate. Set before `include`. |
+| `NANORPC_BUILD` | In: output directory, default `build`. Set before `include`. |
+| `NANORPC_CORE` | Out: `nanorpc.c` and the nanopb core sources |
+| `NANORPC_GEN_C` / `NANORPC_GEN_H` | Out: generated C sources and headers |
+| `NANORPC_GEN_PY` | Out: generated Python modules (optional) |
+| `NANORPC_INC` | Out: compiler include flags |
+| `NANORPC_DIR` / `NANOPB_DIR` | nanorpc and nanopb paths. Set `NANOPB_DIR` to use your own nanopb. |
+| `NANORPC_GEN`, `NANORPC_NANOPB_GEN`, `NANORPC_PROTOC_PY` | Generator commands. Override them to use tools you already have instead of `uv run`. |
+
+`nanorpc.mk` only defines rules for generated files. It leaves `all`, `clean`
+and your other targets to you.
+
+### Without make
+
+Proto files are named relative to the include paths `-I<build> -I<nanorpc> -I.`,
+so all output ends up flat in `<build>`:
+
+```sh
+uv run nanorpc/nanorpc.py device.proto -o build
+for p in nanorpc.proto device.proto device.rpc.proto; do
+  uv run --with=protobuf --with=grpcio-tools nanorpc/nanopb/generator/nanopb_generator.py \
+    -Ibuild -Inanorpc -I. -D build $p
+done
+```
+
+Then compile `nanorpc.c`, the nanopb core (`pb_common.c`, `pb_encode.c`,
+`pb_decode.c`) and the generated `.c` files, with `nanorpc/`, `nanopb/` and
+`build/` on the include path.
+
+## Server (C)
+
+Write one handler per method. A handler returns `0` or `-errno`, and a `NULL`
+handler answers `ENOTSUP`. Pass the handler table, a workspace and the buffers
+to `handle()`:
+
+```c
+#include "device.rpc.server.h"
+
+static int read_register(void *ctx, const device_ReadRegisterRequest *req,
+                         device_ReadRegisterResponse *res) {
+  return device_read_register(req->address, &res->value);
+}
+
+static const device_rpc_Device_ops ops = {
+    .read_register = read_register,
+    // ...
+};
+
+// Request and response storage, static to keep it off the stack
+static device_rpc_Device_workspace ws;
+
+uint8_t rx[device_rpc_DeviceRequest_size];
+uint8_t tx[1024];
+size_t tx_len;
+
+// rx_len bytes received from the transport
+if (device_rpc_Device_handle(&ops, ctx, &ws, rx, rx_len, tx, sizeof(tx), &tx_len) == 0) {
+  // send tx_len bytes from tx
+}
+```
+
+`handle()` returns `0` whenever `tx` holds a response to send, including
+responses for failed requests. It returns `-EMSGSIZE` only if not even a
+status-only response fits. `ctx` is passed through to every handler.
+
+For string fields without a nanopb `max_size`, set
+`.funcs.encode = nanorpc_encode_string` and `.arg` to the string (see
+`examples/device/server.c`).
+
+## Client (Python)
+
+protoc places `device.rpc.proto` at `device/rpc_pb2.py`, so you import it as a
+submodule:
+
+```python
+import device_pb2
+from device import rpc_pb2
+
+req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True)
+req.commands.add().read_register.address = 0x1008
+req.commands.add().reset.code = device_pb2.HARD
+
+response = transport.request(req.SerializeToString())
+
+res = rpc_pb2.DeviceResponse()
+res.ParseFromString(response)
+for result in res.results:
+    print(result.status, result.WhichOneof("op"))
+```
+
+## Generator options
+
+```
+uv run nanorpc.py <src.proto> [-o DIR] [-n] [-c] [-m N]
+```
+
+| Option | |
+| --- | --- |
+| `-o, --output DIR` | Output directory (default: next to the source file) |
+| `-n, --no-options` | Don't generate the `.options` file |
+| `-c, --no-c` | Don't generate the C server files |
+| `-m, --max-count N` | Maximum number of commands per batch (default: 10) |
+
+## Limitations
+
+- Only proto3 syntax is supported.
+- Streaming methods aren't supported.
+- Every service needs at least one method.
+- A batch holds at most `--max-count` commands.
+- With `nanorpc.mk`, the protos listed in `NANORPC_PROTOS` must be in the current directory.
+
+## Layout
+
+| Path | |
+| --- | --- |
+| `nanorpc.py` | Generator |
+| `nanorpc.c`, `nanorpc.h` | C runtime: batching, status mapping, encode/decode helpers |
+| `nanorpc.proto` | Shared `Status` enum |
+| `nanorpc.mk` | Include file for Makefiles |
+| `nanopb/` | nanopb (git submodule) |
+| `examples/device/` | TCP server in C and Python client |
+| `LICENSE`, `LICENSES/` | License texts |
+
+## License
+
+nanorpc is licensed under the [zlib license](LICENSE), the same license as nanopb.
+
+Code generated by `nanorpc.py` (`*.rpc.proto`, `*.rpc.options`,
+`*.rpc.server.h/.c`) is not covered by that license. It is licensed under
+0BSD, so you can use it under any terms without attribution.
+
+Every file carries [SPDX](https://spdx.dev/) headers, and you can check them with
+[REUSE](https://reuse.software/): `uvx reuse lint`.
+<!-- REUSE-IgnoreStart -->
+Generated files carry `SPDX-License-Identifier: 0BSD`. If you commit them to a
+REUSE-compliant repository, add `LICENSES/0BSD.txt` there.
+<!-- REUSE-IgnoreEnd -->

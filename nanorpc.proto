@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+//
+// SPDX-License-Identifier: Zlib
+
+syntax = "proto3";
+
+package nanorpc;
+
+// Wire values follow Linux errno numbers. nanorpc.c maps errno codes to these
+// by name, so they stay the same on platforms with other numbering (newlib).
+// Codes not listed here are sent as their raw (positive) platform value.
+enum Status {
+  OK = 0;
+  EIO = 5;
+  EAGAIN = 11;
+  ENOMEM = 12;
+  EBUSY = 16;
+  ENODEV = 19;
+  EINVAL = 22;
+  ERANGE = 34;
+  EBADMSG = 74;
+  EMSGSIZE = 90;
+  ENOTSUP = 95;
+  ETIMEDOUT = 110;
+  ECANCELED = 125;
+}
