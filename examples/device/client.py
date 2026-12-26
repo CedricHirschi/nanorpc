@@ -56,6 +56,8 @@ class TCPRPCInterface(RPCInterface):
 
     def _write(self, data: bytes) -> None:
         self.sock.sendall(data)
+        # The server reads until EOF, so mark the end of the request
+        self.sock.shutdown(socket.SHUT_WR)
 
     def _read(self) -> bytes:
         # The server closes the connection after one response, so read until EOF
