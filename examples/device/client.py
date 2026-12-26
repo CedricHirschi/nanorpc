@@ -9,6 +9,7 @@
 import pathlib
 import socket
 import sys
+from typing import Protocol
 
 # Generated modules live in build/
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "build"))
@@ -34,19 +35,13 @@ print()
 payload = req.SerializeToString()
 
 
-class RPCInterface:
-    def _write(self, data: bytes) -> None:
-        pass
-
-    def _read(self) -> bytes:
-        pass
-
+class RPCInterface(Protocol):
     def request(self, payload: bytes) -> bytes:
-        self._write(payload)
-        return self._read()
+        """Send one whole request and return the whole response."""
+        ...
 
 
-class TCPRPCInterface(RPCInterface):
+class TCPRPCInterface:
     def __init__(self, host: str, port: int) -> None:
         self.host = host
         self.port = port
@@ -54,12 +49,11 @@ class TCPRPCInterface(RPCInterface):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.connect((self.host, self.port))
 
-    def _write(self, data: bytes) -> None:
-        self.sock.sendall(data)
+    def request(self, payload: bytes) -> bytes:
+        self.sock.sendall(payload)
         # The server reads until EOF, so mark the end of the request
         self.sock.shutdown(socket.SHUT_WR)
 
-    def _read(self) -> bytes:
         # The server closes the connection after one response, so read until EOF
         chunks = []
         while chunk := self.sock.recv(4096):
@@ -67,7 +61,7 @@ class TCPRPCInterface(RPCInterface):
         return b"".join(chunks)
 
 
-intf = TCPRPCInterface("localhost", 12345)
+intf: RPCInterface = TCPRPCInterface("localhost", 12345)
 response = intf.request(payload)
 
 res = rpc_pb2.DeviceResponse()
