@@ -39,7 +39,8 @@ nanorpc_Status nanorpc_status_from_errno(int rc);
 int nanorpc_decode(const uint8_t *rx, size_t rx_len, const pb_msgdesc_t *fields, void *msg);
 int nanorpc_encode(uint8_t *tx, size_t tx_cap, size_t *tx_len, const pb_msgdesc_t *fields, const void *msg);
 
-// For string fields without max_size: set .funcs.encode to this and .arg to the string
+// For string fields without max_size: set .funcs.encode to this and .arg to the string.
+// The string must stay valid and unchanged until the generated handle() returns
 bool nanorpc_encode_string(pb_ostream_t *stream, const pb_field_t *field, void *const *arg);
 
 #ifdef __cplusplus
