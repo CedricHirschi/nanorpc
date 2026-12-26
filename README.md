@@ -262,6 +262,15 @@ uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-c] [-m N]
 - Importing `google/protobuf/*.proto` isn't supported.
 - With `nanorpc.mk`, the protos listed in `NANORPC_PROTOS` must be in the current directory.
 
+## Tests
+
+```sh
+make -C tests
+```
+
+This needs `make`, `gcc` with the address and undefined behavior sanitizers, and
+uv. The C tests run twice, the second time with `-fshort-enums` as on bare-metal ARM.
+
 ## Layout
 
 | Path | |
@@ -272,6 +281,7 @@ uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-c] [-m N]
 | `nanorpc.mk` | Include file for Makefiles |
 | `nanopb/` | nanopb (git submodule) |
 | `examples/device/` | TCP server in C and Python client |
+| `tests/` | Tests for the C code, the generator and `nanorpc.mk` |
 | `LICENSE`, `LICENSES/` | License texts |
 
 ## License

@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+#
+# SPDX-License-Identifier: Zlib
+
+suite.EchoRequest.note max_size:8

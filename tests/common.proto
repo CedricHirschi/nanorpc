@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+//
+// SPDX-License-Identifier: Zlib
+
+syntax = "proto3";
+
+package common;
+
+message Value {
+  int32 value = 1;
+}

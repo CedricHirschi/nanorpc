@@ -1,0 +1,25 @@
+// SPDX-FileCopyrightText: 2026 Cedric Hirschi <cedr02@live.com>
+//
+// SPDX-License-Identifier: Zlib
+
+syntax = "proto3";
+
+package suite;
+
+import "common.proto";
+import "nanopb.proto";
+
+service Suite {
+  rpc Echo(EchoRequest) returns (EchoResponse);
+  rpc Run(common.Value) returns (common.Value);
+  rpc Missing(common.Value) returns (common.Value);
+}
+
+message EchoRequest {
+  string text = 1 [(nanopb).max_size = 16];
+  string note = 2; // max_size in suite.options
+}
+
+message EchoResponse {
+  string text = 1; // No max_size, encoded through a callback
+}
