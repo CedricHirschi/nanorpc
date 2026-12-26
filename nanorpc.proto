@@ -8,7 +8,7 @@ package nanorpc;
 
 // Wire values follow Linux errno numbers. nanorpc.c maps errno codes to these
 // by name, so they stay the same on platforms with other numbering (newlib).
-// Codes not listed here are sent as their raw (positive) platform value.
+// Codes not listed here are sent as EIO.
 enum Status {
   OK = 0;
   EIO = 5;

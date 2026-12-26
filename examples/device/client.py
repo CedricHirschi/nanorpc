@@ -6,7 +6,6 @@
 # requires-python = ">=3.10"
 # dependencies = ["protobuf"]
 # ///
-import errno
 import pathlib
 import socket
 import sys
@@ -17,13 +16,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent / "build"))
 import device_pb2
 import nanorpc_pb2
 from device import rpc_pb2
-
-
-def status_name(status: int) -> str:
-    # Codes outside nanorpc.Status are raw errno values of the server platform
-    if status in nanorpc_pb2.Status.values():
-        return nanorpc_pb2.Status.Name(status)
-    return errno.errorcode.get(status, str(status))
 
 req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True)
 
@@ -80,10 +72,10 @@ res = rpc_pb2.DeviceResponse()
 res.ParseFromString(response)
 
 print(f"Response {res.id}:")
-print(f"  Status: {status_name(res.status)}")
+print(f"  Status: {nanorpc_pb2.Status.Name(res.status)}")
 for result in res.results:
     print("  Result:")
-    print(f"    Status: {status_name(result.status)}")
+    print(f"    Status: {nanorpc_pb2.Status.Name(result.status)}")
     result_type = result.WhichOneof("op")
     print(f"    Type: {result_type}")
     match result_type:

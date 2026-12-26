@@ -80,7 +80,7 @@ Batch rules:
 Status codes (`nanorpc.Status` in `nanorpc.proto`) use Linux errno numbers. The
 server converts errno codes to these by name, so the values are the same on
 platforms with different numbering, such as newlib. Codes not in the enum are
-sent as their raw platform value.
+sent as `EIO`.
 
 ## Quick start
 

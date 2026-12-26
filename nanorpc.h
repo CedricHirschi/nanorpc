@@ -32,7 +32,7 @@ bool nanorpc_batch_begin(nanorpc_batch_t *batch, nanorpc_Status *status);
 // Records a handler result (0 or -errno) and returns it as a Status
 nanorpc_Status nanorpc_batch_end(nanorpc_batch_t *batch, int rc);
 
-// Maps 0 or -errno to a Status, unknown codes pass through as their raw value
+// Maps 0 or -errno to a Status, codes not in the enum become EIO
 nanorpc_Status nanorpc_status_from_errno(int rc);
 
 // Return 0 or -EBADMSG / -EMSGSIZE
