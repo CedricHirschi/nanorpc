@@ -148,7 +148,49 @@ $(BUILD)/server: $(SERVER_SRC) $(NANORPC_DIR)/nanorpc.h $(NANORPC_GEN_H)
 `nanorpc.mk` only defines rules for generated files. It leaves `all`, `clean`
 and your other targets to you.
 
-### Without make
+### With CMake
+
+Add nanorpc with `add_subdirectory()` or `FetchContent`, then link the generated
+library. This needs CMake 3.16 or newer and a project with C enabled:
+
+```cmake
+add_subdirectory(path/to/nanorpc)
+
+nanorpc_add_library(device_rpc device.proto)
+
+add_executable(server server.c device.c)
+target_link_libraries(server PRIVATE device_rpc)
+```
+
+`nanorpc_add_library(<target> <proto>... [MAX_COUNT <n>] [PYTHON])` takes the
+service protos and the protos they import, from any folder. All output lands flat
+in `${CMAKE_CURRENT_BINARY_DIR}/<target>`, so protos import each other by file name.
+
+| Option | |
+| --- | --- |
+| `MAX_COUNT <n>` | Maximum number of commands per batch (default: 10) |
+| `PYTHON` | Also generate the Python modules |
+
+Set these before adding nanorpc to change the defaults:
+
+| Variable | |
+| --- | --- |
+| `NANOPB_DIR` | Absolute path to your own nanopb |
+| `NANORPC_GEN`, `NANORPC_NANOPB_GEN`, `NANORPC_PROTOC_PY` | Generator commands as CMake lists, to use tools you already have instead of `uv run` |
+
+nanopb options such as `PB_FIELD_32BIT` go on the `nanorpc` target:
+`target_compile_definitions(nanorpc PUBLIC PB_FIELD_32BIT)`.
+
+The example builds with CMake too:
+
+```sh
+cd nanorpc/examples/device
+cmake -S . -B build/cmake && cmake --build build/cmake
+build/cmake/server &
+PYTHONPATH=build/cmake/device_rpc uv run client.py
+```
+
+### Without make or CMake
 
 Proto files are named relative to the include paths `-I<build> -I<nanorpc> -I.`,
 so all output ends up flat in `<build>`:
@@ -270,6 +312,7 @@ make -C tests
 
 This needs `make`, `gcc` with the address and undefined behavior sanitizers, and
 uv. The C tests run twice, the second time with `-fshort-enums` as on bare-metal ARM.
+The CMake test is skipped if `cmake` is not installed.
 
 ## Layout
 
@@ -279,9 +322,10 @@ uv. The C tests run twice, the second time with `-fshort-enums` as on bare-metal
 | `nanorpc.c`, `nanorpc.h` | C runtime: batching, status mapping, encode/decode helpers |
 | `nanorpc.proto` | Shared `Status` enum |
 | `nanorpc.mk` | Include file for Makefiles |
+| `CMakeLists.txt` | CMake support |
 | `nanopb/` | nanopb (git submodule) |
 | `examples/device/` | TCP server in C and Python client |
-| `tests/` | Tests for the C code, the generator and `nanorpc.mk` |
+| `tests/` | Tests for the C code, the generator, `nanorpc.mk` and CMake |
 | `LICENSE`, `LICENSES/` | License texts |
 
 ## License
