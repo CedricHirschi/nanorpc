@@ -6,10 +6,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["protobuf"]
 # ///
-import errno
 import pathlib
 import socket
 import sys
+from typing import Protocol
 
 # Generated modules live in build/
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "build"))
@@ -17,13 +17,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent / "build"))
 import device_pb2
 import nanorpc_pb2
 from device import rpc_pb2
-
-
-def status_name(status: int) -> str:
-    # Codes outside nanorpc.Status are raw errno values of the server platform
-    if status in nanorpc_pb2.Status.values():
-        return nanorpc_pb2.Status.Name(status)
-    return errno.errorcode.get(status, str(status))
 
 req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True)
 
@@ -42,19 +35,13 @@ print()
 payload = req.SerializeToString()
 
 
-class RPCInterface:
-    def _write(self, data: bytes) -> None:
-        pass
-
-    def _read(self) -> bytes:
-        pass
-
+class RPCInterface(Protocol):
     def request(self, payload: bytes) -> bytes:
-        self._write(payload)
-        return self._read()
+        """Send one whole request and return the whole response."""
+        ...
 
 
-class TCPRPCInterface(RPCInterface):
+class TCPRPCInterface:
     def __init__(self, host: str, port: int) -> None:
         self.host = host
         self.port = port
@@ -62,10 +49,11 @@ class TCPRPCInterface(RPCInterface):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.connect((self.host, self.port))
 
-    def _write(self, data: bytes) -> None:
-        self.sock.sendall(data)
+    def request(self, payload: bytes) -> bytes:
+        self.sock.sendall(payload)
+        # The server reads until EOF, so mark the end of the request
+        self.sock.shutdown(socket.SHUT_WR)
 
-    def _read(self) -> bytes:
         # The server closes the connection after one response, so read until EOF
         chunks = []
         while chunk := self.sock.recv(4096):
@@ -73,17 +61,17 @@ class TCPRPCInterface(RPCInterface):
         return b"".join(chunks)
 
 
-intf = TCPRPCInterface("localhost", 12345)
+intf: RPCInterface = TCPRPCInterface("localhost", 12345)
 response = intf.request(payload)
 
 res = rpc_pb2.DeviceResponse()
 res.ParseFromString(response)
 
 print(f"Response {res.id}:")
-print(f"  Status: {status_name(res.status)}")
+print(f"  Status: {nanorpc_pb2.Status.Name(res.status)}")
 for result in res.results:
     print("  Result:")
-    print(f"    Status: {status_name(result.status)}")
+    print(f"    Status: {nanorpc_pb2.Status.Name(result.status)}")
     result_type = result.WhichOneof("op")
     print(f"    Type: {result_type}")
     match result_type:

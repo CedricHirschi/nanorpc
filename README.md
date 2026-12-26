@@ -76,17 +76,18 @@ Batch rules:
 - The response `status` is the first error in the batch, or `OK`. An empty batch returns `EINVAL`.
 - If the request can't be decoded (`EBADMSG`) or the response doesn't fit in the
   buffer (`EMSGSIZE`), the server sends a response that carries only a status.
+  With `EMSGSIZE` the commands have already run, so don't blindly retry.
 
 Status codes (`nanorpc.Status` in `nanorpc.proto`) use Linux errno numbers. The
 server converts errno codes to these by name, so the values are the same on
 platforms with different numbering, such as newlib. Codes not in the enum are
-sent as their raw platform value.
+sent as `EIO`.
 
 ## Quick start
 
 ```sh
 git clone --recursive https://github.com/CedricHirschi/nanorpc.git    # or: git submodule update --init
-cd examples/device
+cd nanorpc/examples/device
 make run
 ```
 
@@ -135,7 +136,7 @@ $(BUILD)/server: $(SERVER_SRC) $(NANORPC_DIR)/nanorpc.h $(NANORPC_GEN_H)
 
 | Variable | |
 | --- | --- |
-| `NANORPC_PROTOS` | In: service protos to generate. Set before `include`. |
+| `NANORPC_PROTOS` | In: service protos to generate, and the protos they import. Set before `include`. |
 | `NANORPC_BUILD` | In: output directory, default `build`. Set before `include`. |
 | `NANORPC_CORE` | Out: `nanorpc.c` and the nanopb core sources |
 | `NANORPC_GEN_C` / `NANORPC_GEN_H` | Out: generated C sources and headers |
@@ -200,9 +201,20 @@ if (device_rpc_Device_handle(&ops, ctx, &ws, rx, rx_len, tx, sizeof(tx), &tx_len
 responses for failed requests. It returns `-EMSGSIZE` only if not even a
 status-only response fits. `ctx` is passed through to every handler.
 
-For string fields without a nanopb `max_size`, set
+`rx` must hold exactly one whole request. If your transport can split or join
+messages (UART, TCP), add framing: a cut-off request can still decode, and then
+only part of its commands run.
+
+For string fields in responses without a nanopb `max_size`, set
 `.funcs.encode = nanorpc_encode_string` and `.arg` to the string (see
-`examples/device/server.c`).
+`examples/device/server.c`). The string is read after all commands have run, so
+it must stay valid and unchanged until `handle()` returns.
+
+String and bytes fields in requests need a `max_size` in your `.options` file
+(`device.options`), otherwise their content is dropped. Setting `.funcs.decode`
+has no effect, as the request is cleared before decoding. The alternative is
+nanopb's `callback_function` message option. The whole batch is decoded before
+the first handler runs, so such a callback has to store the data of every command.
 
 ## Client (Python)
 
@@ -228,22 +240,26 @@ for result in res.results:
 ## Generator options
 
 ```
-uv run nanorpc.py <src.proto> [-o DIR] [-n] [-c] [-m N]
+uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-c] [-m N]
 ```
 
 | Option | |
 | --- | --- |
 | `-o, --output DIR` | Output directory (default: next to the source file) |
-| `-n, --no-options` | Don't generate the `.options` file |
+| `-I, --include DIR` | Additional include path for imported protos, can be repeated |
 | `-c, --no-c` | Don't generate the C server files |
 | `-m, --max-count N` | Maximum number of commands per batch (default: 10) |
 
 ## Limitations
 
 - Only proto3 syntax is supported.
+- Client and server must be generated from the same proto. Adding, removing or
+  reordering methods changes the wire format.
 - Streaming methods aren't supported.
 - Every service needs at least one method.
+- Method names must not become C keywords in snake_case, such as `Register` or `Switch`.
 - A batch holds at most `--max-count` commands.
+- Importing `google/protobuf/*.proto` isn't supported.
 - With `nanorpc.mk`, the protos listed in `NANORPC_PROTOS` must be in the current directory.
 
 ## Layout

@@ -60,7 +60,7 @@ nanorpc_Status nanorpc_status_from_errno(int rc) {
   case ENOTSUP:   return nanorpc_Status_ENOTSUP;
   case ETIMEDOUT: return nanorpc_Status_ETIMEDOUT;
   case ECANCELED: return nanorpc_Status_ECANCELED;
-  default:        return (nanorpc_Status)err;
+  default:        return nanorpc_Status_EIO;
   }
 }
 

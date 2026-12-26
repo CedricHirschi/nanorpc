@@ -98,16 +98,22 @@ int main(void) {
            inet_ntoa(client_addr.sin_addr),
            ntohs(client_addr.sin_port));
 
-    // Read request from client
+    // Read request from client. TCP may split it, so read until the client
+    // shuts down its sending side or the buffer is full
     uint8_t request_payload[device_rpc_DeviceRequest_size];
-    ssize_t request_payload_length = read(client_fd, request_payload, sizeof(request_payload));
-    if (request_payload_length < 0) {
+    size_t request_payload_length = 0;
+    ssize_t n;
+    while ((n = read(client_fd, request_payload + request_payload_length,
+                     sizeof(request_payload) - request_payload_length)) > 0) {
+      request_payload_length += n;
+    }
+    if (n < 0) {
       perror("read");
       close(client_fd);
       continue;
     }
 
-    printf("[SRV] RPC request: %zd\n",
+    printf("[SRV] RPC request: %zu\n",
            request_payload_length);
 
     // No device_rpc_DeviceResponse_size, as the reason string has no max_size
