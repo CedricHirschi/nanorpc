@@ -35,11 +35,11 @@ def generated_header(source: str, comment: str = "//") -> str:
 # REUSE-IgnoreEnd
 
 
-def load_file(src: pathlib.Path) -> descriptor_pb2.FileDescriptorProto:
+def load_file(src: pathlib.Path, includes: list[str]) -> descriptor_pb2.FileDescriptorProto:
     with tempfile.TemporaryDirectory() as tmp:
         desc = pathlib.Path(tmp) / "desc.pb"
         rc = protoc.main([
-            "protoc", f"-I{src.parent}", f"--descriptor_set_out={desc}",
+            "protoc", f"-I{src.parent}", *(f"-I{i}" for i in includes), f"--descriptor_set_out={desc}",
             "--include_imports", src.name,
         ])
         if rc != 0:
@@ -184,9 +184,11 @@ def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb
 
     r += f"syntax = \"{syntax}\";\n\n"
     r += f"package {this_package};\n\n"
-    # nanorpc.proto (shared Status) must be on the include path, like the input
-    r += "import \"nanorpc.proto\";\n"
-    r += f"import \"{fd.name}\";\n\n"
+    # nanorpc.proto (shared Status) must be on the include path, like the input.
+    # Method types may come from files the input imports. dict.fromkeys drops duplicates.
+    for imported in dict.fromkeys(["nanorpc.proto", fd.name, *fd.dependency]):
+        r += f"import \"{imported}\";\n"
+    r += "\n"
 
     for service_name, service in services.items():
         r += "// " + "=" * 40 + "\n"
@@ -238,8 +240,8 @@ def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb
 
     return r, r_options
 
-def main(input_proto: pathlib.Path, output_dir: pathlib.Path, generate_options: bool, generate_c: bool, max_count: int) -> None:
-    fd = load_file(input_proto)
+def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str], generate_options: bool, generate_c: bool, max_count: int) -> None:
+    fd = load_file(input_proto, includes)
 
     package = fd.package
     syntax = fd.syntax
@@ -288,6 +290,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("src", type=pathlib.Path, help="Source .proto file")
     parser.add_argument("-o", "--output", type=pathlib.Path, default=None, help="Output directory (default: same directory as the source file)")
+    parser.add_argument("-I", "--include", action="append", default=[], metavar="DIR", help="Additional include path for imported .proto files, can be repeated")
     parser.add_argument("-n", "--no-options", action="store_true", help="Do not generate .options file")
     parser.add_argument("-c", "--no-c", action="store_true", help="Do not generate C server files")
     parser.add_argument("-m", "--max-count", type=int, default=10, help="Maximum count for repeated fields (default: 10)")
@@ -310,4 +313,4 @@ if __name__ == "__main__":
     if not args.output.is_dir():
         parser.error(f"Output path is not a directory: {args.output}")
 
-    main(args.src, args.output, not args.no_options, not args.no_c, args.max_count) 
+    main(args.src, args.output, args.include, not args.no_options, not args.no_c, args.max_count) 

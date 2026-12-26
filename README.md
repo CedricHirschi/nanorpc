@@ -135,7 +135,7 @@ $(BUILD)/server: $(SERVER_SRC) $(NANORPC_DIR)/nanorpc.h $(NANORPC_GEN_H)
 
 | Variable | |
 | --- | --- |
-| `NANORPC_PROTOS` | In: service protos to generate. Set before `include`. |
+| `NANORPC_PROTOS` | In: service protos to generate, and the protos they import. Set before `include`. |
 | `NANORPC_BUILD` | In: output directory, default `build`. Set before `include`. |
 | `NANORPC_CORE` | Out: `nanorpc.c` and the nanopb core sources |
 | `NANORPC_GEN_C` / `NANORPC_GEN_H` | Out: generated C sources and headers |
@@ -228,12 +228,13 @@ for result in res.results:
 ## Generator options
 
 ```
-uv run nanorpc.py <src.proto> [-o DIR] [-n] [-c] [-m N]
+uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-n] [-c] [-m N]
 ```
 
 | Option | |
 | --- | --- |
 | `-o, --output DIR` | Output directory (default: next to the source file) |
+| `-I, --include DIR` | Additional include path for imported protos, can be repeated |
 | `-n, --no-options` | Don't generate the `.options` file |
 | `-c, --no-c` | Don't generate the C server files |
 | `-m, --max-count N` | Maximum number of commands per batch (default: 10) |
@@ -244,6 +245,7 @@ uv run nanorpc.py <src.proto> [-o DIR] [-n] [-c] [-m N]
 - Streaming methods aren't supported.
 - Every service needs at least one method.
 - A batch holds at most `--max-count` commands.
+- Importing `google/protobuf/*.proto` isn't supported.
 - With `nanorpc.mk`, the protos listed in `NANORPC_PROTOS` must be in the current directory.
 
 ## Layout
