@@ -74,9 +74,14 @@ class GeneratorTest(TempDirTest):
         self.assertIn('import "types.proto";', (self.dir / "svc.rpc.proto").read_text())
 
 
-class MakeTest(TempDirTest):
-    def make(self, *args: str) -> None:
-        result = self.run_in_dir("make", *args)
+class BuildTest(TempDirTest):
+    def check(self, *cmd: str) -> None:
+        result = self.run_in_dir(*cmd)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def check_python(self, path: pathlib.Path) -> None:
+        code = "from suite import rpc_pb2; rpc_pb2.SuiteRequest().commands.add().run.value = 1"
+        result = subprocess.run([sys.executable, "-c", code], cwd=path, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_make(self) -> None:
@@ -89,19 +94,48 @@ class MakeTest(TempDirTest):
         )
         header = self.dir / "build" / "suite.pb.h"
 
-        self.make()
+        self.check("make")
         self.assertIn("char note[8];", header.read_text())
-        self.make("-q")  # Fails if anything is left to do
+        self.check("make", "-q")  # Fails if anything is left to do
 
         with self.subTest("Python modules import"):
-            code = "from suite import rpc_pb2; rpc_pb2.SuiteRequest().commands.add().run.value = 1"
-            result = subprocess.run([sys.executable, "-c", code], cwd=self.dir / "build", capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.check_python(self.dir / "build")
 
         with self.subTest("Changed options rebuild"):
             (self.dir / "suite.options").write_text("suite.EchoRequest.note max_size:9\n")
-            self.make()
+            self.check("make")
             self.assertIn("char note[9];", header.read_text())
+
+    @unittest.skipUnless(shutil.which("cmake"), "cmake is not installed")
+    def test_cmake(self) -> None:
+        # Protos in another folder than the CMakeLists.txt
+        (self.dir / "proto").mkdir()
+        for name in ["suite.proto", "suite.options", "common.proto"]:
+            shutil.copy(TESTS / name, self.dir / "proto")
+        shutil.copy(TESTS / "test_server.c", self.dir)
+        (self.dir / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.16)\n"
+            "project(test C)\n"
+            f'add_subdirectory("{ROOT}" nanorpc)\n'
+            "nanorpc_add_library(suite_rpc proto/suite.proto proto/common.proto MAX_COUNT 4 PYTHON)\n"
+            "add_executable(test_server test_server.c)\n"
+            "target_link_libraries(test_server PRIVATE suite_rpc)\n"
+        )
+        out = self.dir / "build" / "suite_rpc"
+
+        self.check("cmake", "-S", ".", "-B", "build", "-DCMAKE_C_FLAGS=-Wall -Wextra -Werror")
+        self.check("cmake", "--build", "build")
+        self.check("build/test_server")
+        self.assertIn("char note[8];", (out / "suite.pb.h").read_text())
+        self.assertIn("max_count:4", (out / "suite.rpc.options").read_text())
+
+        with self.subTest("Python modules import"):
+            self.check_python(out)
+
+        with self.subTest("Changed options rebuild"):
+            (self.dir / "proto" / "suite.options").write_text("suite.EchoRequest.note max_size:9\n")
+            self.check("cmake", "--build", "build")
+            self.assertIn("char note[9];", (out / "suite.pb.h").read_text())
 
 
 if __name__ == "__main__":
