@@ -43,10 +43,10 @@ vpath nanorpc.proto $(NANORPC_DIR)
 $(NANORPC_BUILD)/%.rpc.proto $(NANORPC_BUILD)/%.rpc.options $(NANORPC_BUILD)/%.rpc.server.h $(NANORPC_BUILD)/%.rpc.server.c: %.proto $(NANORPC_DIR)/nanorpc.py
 	$(NANORPC_GEN) $< -o $(NANORPC_BUILD)
 
-$(NANORPC_BUILD)/%.rpc.pb.h $(NANORPC_BUILD)/%.rpc.pb.c: $(NANORPC_BUILD)/%.rpc.proto $(NANORPC_BUILD)/%.rpc.options nanorpc.proto
+$(NANORPC_BUILD)/%.rpc.pb.h $(NANORPC_BUILD)/%.rpc.pb.c: $(NANORPC_BUILD)/%.rpc.proto $(NANORPC_BUILD)/%.rpc.options nanorpc.proto $(wildcard *.options)
 	$(NANORPC_NANOPB_GEN) $(NANORPC_PROTO_INC) -D $(NANORPC_BUILD) $*.rpc.proto
 
-$(NANORPC_BUILD)/%.pb.h $(NANORPC_BUILD)/%.pb.c: %.proto
+$(NANORPC_BUILD)/%.pb.h $(NANORPC_BUILD)/%.pb.c: %.proto $(wildcard *.options)
 	@mkdir -p $(NANORPC_BUILD)
 	$(NANORPC_NANOPB_GEN) $(NANORPC_PROTO_INC) -D $(NANORPC_BUILD) $*.proto
 
