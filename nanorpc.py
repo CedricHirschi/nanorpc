@@ -240,7 +240,7 @@ def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb
 
     return r, r_options
 
-def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str], generate_options: bool, generate_c: bool, max_count: int) -> None:
+def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str], generate_c: bool, max_count: int) -> None:
     fd = load_file(input_proto, includes)
 
     package = fd.package
@@ -267,19 +267,15 @@ def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str
     output_server_h = output_dir / input_proto.with_suffix(".rpc.server.h").name
     output_server_c = output_dir / input_proto.with_suffix(".rpc.server.c").name
 
-    outputs = [output_proto]
+    outputs = [output_proto, output_options]
     if generate_c:
         outputs.extend([output_server_h, output_server_c])
-    if generate_options:
-        outputs.append(output_options)
     print(f"Writing to {', '.join(o.name for o in outputs)}")
 
     r, r_options = generate_rpc_proto_options(syntax, this_package, fd, services, max_count)
 
     output_proto.write_text(r)
-
-    if generate_options:
-        output_options.write_text(r_options)
+    output_options.write_text(r_options)
 
     if generate_c:
         output_server_h.write_text(generate_server_h(this_package, services, input_proto.name, output_proto.with_suffix(".pb.h").name))
@@ -291,7 +287,6 @@ if __name__ == "__main__":
     parser.add_argument("src", type=pathlib.Path, help="Source .proto file")
     parser.add_argument("-o", "--output", type=pathlib.Path, default=None, help="Output directory (default: same directory as the source file)")
     parser.add_argument("-I", "--include", action="append", default=[], metavar="DIR", help="Additional include path for imported .proto files, can be repeated")
-    parser.add_argument("-n", "--no-options", action="store_true", help="Do not generate .options file")
     parser.add_argument("-c", "--no-c", action="store_true", help="Do not generate C server files")
     parser.add_argument("-m", "--max-count", type=int, default=10, help="Maximum count for repeated fields (default: 10)")
     args = parser.parse_args()
@@ -313,4 +308,4 @@ if __name__ == "__main__":
     if not args.output.is_dir():
         parser.error(f"Output path is not a directory: {args.output}")
 
-    main(args.src, args.output, args.include, not args.no_options, not args.no_c, args.max_count) 
+    main(args.src, args.output, args.include, not args.no_c, args.max_count) 

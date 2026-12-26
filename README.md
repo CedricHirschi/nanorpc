@@ -228,14 +228,13 @@ for result in res.results:
 ## Generator options
 
 ```
-uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-n] [-c] [-m N]
+uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-c] [-m N]
 ```
 
 | Option | |
 | --- | --- |
 | `-o, --output DIR` | Output directory (default: next to the source file) |
 | `-I, --include DIR` | Additional include path for imported protos, can be repeated |
-| `-n, --no-options` | Don't generate the `.options` file |
 | `-c, --no-c` | Don't generate the C server files |
 | `-m, --max-count N` | Maximum number of commands per batch (default: 10) |
 
