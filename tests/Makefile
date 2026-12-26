@@ -14,6 +14,7 @@ CFLAGS = -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-rec
 test: $(BUILD)/test_server $(BUILD)/test_server_short_enums
 	$(BUILD)/test_server
 	$(BUILD)/test_server_short_enums
+	uv run test_generator.py
 
 # ARM bare-metal compilers use the smallest type that fits an enum
 $(BUILD)/test_server_short_enums: CFLAGS += -fshort-enums
