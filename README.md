@@ -314,6 +314,8 @@ has several services, pick one with `service="Device"`.
   larger than `--max-count` raises `Fault` with `EBADMSG`, and none of it runs.
 - `system.listMethods()`, `with` blocks and `proxy("close")()` work too.
 
+`make run CLIENT=client_xmlrpc.py` in `examples/device` runs an example.
+
 XML-RPC integers are signed, so scripts may pass `-1` for `0xFFFFFFFF`. `uint32`
 fields reject negative numbers with `EINVAL`.
 
@@ -363,7 +365,7 @@ The CMake test is skipped if `cmake` is not installed.
 | `nanorpc.mk` | Include file for Makefiles |
 | `CMakeLists.txt` | CMake support |
 | `nanopb/` | nanopb (git submodule) |
-| `examples/device/` | TCP server in C and Python client |
+| `examples/device/` | TCP server in C and Python clients |
 | `tests/` | Tests for the C code, the generator, the XML-RPC style client, `nanorpc.mk` and CMake |
 | `LICENSE`, `LICENSES/` | License texts |
 
