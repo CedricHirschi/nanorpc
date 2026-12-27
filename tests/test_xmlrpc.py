@@ -25,6 +25,7 @@ EINVAL = 22
 EBADMSG = 74
 EMSGSIZE = 90
 ENOTSUP = 95
+EPROTO = 71
 
 
 class StdioTransport:
@@ -183,6 +184,15 @@ class XMLRPCTest(unittest.TestCase):
         proxy.run(1)
         with self.assertRaises(ResponseError):  # The old response again
             proxy.run(1)
+
+    def test_other_schema(self) -> None:
+        def request(payload: bytes) -> bytes:
+            other = rpc_pb2.SuiteRequest.FromString(payload)
+            other.schema ^= 1
+            return self.transport.request(other.SerializeToString())
+
+        proxy = ServerProxy(rpc_pb2, types.SimpleNamespace(request=request))
+        self.assertFault(EPROTO, "different protos", proxy.run, 1)
 
     def test_transport_errors_pass_through(self) -> None:
         def request(payload: bytes) -> bytes:

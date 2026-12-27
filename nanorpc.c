@@ -55,6 +55,7 @@ nanorpc_Status nanorpc_status_from_errno(int rc) {
   case ENODEV:    return nanorpc_Status_ENODEV;
   case EINVAL:    return nanorpc_Status_EINVAL;
   case ERANGE:    return nanorpc_Status_ERANGE;
+  case EPROTO:    return nanorpc_Status_EPROTO;
   case EBADMSG:   return nanorpc_Status_EBADMSG;
   case EMSGSIZE:  return nanorpc_Status_EMSGSIZE;
   case ENOTSUP:   return nanorpc_Status_ENOTSUP;

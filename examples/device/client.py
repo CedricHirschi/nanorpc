@@ -18,7 +18,7 @@ from device import rpc_pb2
 
 from transport import RPCInterface, TCPRPCInterface
 
-req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True)
+req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True, schema=rpc_pb2.DeviceRequest.CURRENT)
 
 cmd_write = req.commands.add().write_register
 cmd_write.address = 0x1004
@@ -57,3 +57,6 @@ for result in res.results:
             print(f"    Reset code: {device_pb2.ResetCode.Name(inner.code)}")
             print(f"    Reset timestamp: {inner.timestamp}")
             print(f"    Reset reason: {inner.reason}")
+
+if res.status != nanorpc_pb2.OK:
+    sys.exit(1)

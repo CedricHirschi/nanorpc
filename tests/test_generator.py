@@ -7,6 +7,7 @@
 # dependencies = ["grpcio-tools", "protobuf"]
 # ///
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -74,6 +75,40 @@ class GeneratorTest(TempDirTest):
         self.assertIn('import "types.proto";', (self.dir / "svc.rpc.proto").read_text())
 
 
+    def test_fingerprint(self) -> None:
+        types = """syntax = "proto3"; package types;
+            enum Mode { OFF = 0; ON = 1; }
+            message Inner { uint32 address = 1; uint32 value = 2; Inner next = 3; }"""
+        proto = """syntax = "proto3"; import "types.proto";
+            message Q { types.Inner inner = 1; types.Mode mode = 2; }
+            message R { uint32 a = 1; }
+            service S { rpc A(Q) returns (R); rpc B(Q) returns (R); }"""
+
+        def fingerprint(types: str, proto: str) -> str:
+            (self.dir / "types.proto").write_text(types)
+            result = self.generate(proto)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return re.search(r"CURRENT = (\d+);", (self.dir / "svc.rpc.proto").read_text())[1]
+
+        base = fingerprint(types, proto)
+        with self.subTest("Unrelated changes"):
+            self.assertEqual(fingerprint(types + "// Comment\nmessage Unused {}", proto), base)
+            self.assertEqual(fingerprint(types, proto.replace("uint32 a = 1", "uint32 a = 1 [deprecated = true]")), base)
+
+        changed = {
+            "method inserted": (types, proto.replace("rpc A", "rpc C(Q) returns (R); rpc A")),
+            "methods swapped": (types, proto.replace("rpc A", "rpc X").replace("rpc B", "rpc A").replace("rpc X", "rpc B")),
+            "field type": (types, proto.replace("uint32 a", "sint32 a")),
+            "field repeated": (types, proto.replace("uint32 a", "repeated uint32 a")),
+            "imported field number": (types.replace("value = 2", "value = 4"), proto),
+            "imported fields swapped": (types.replace("address = 1", "value = 1").replace("value = 2", "address = 2"), proto),
+            "imported enum value": (types.replace("ON = 1", "ON = 2"), proto),
+        }
+        for name, protos in changed.items():
+            with self.subTest(name):
+                self.assertNotEqual(fingerprint(*protos), base)
+
+
 class BuildTest(TempDirTest):
     def check(self, *cmd: str) -> None:
         result = self.run_in_dir(*cmd)
@@ -105,6 +140,44 @@ class BuildTest(TempDirTest):
             (self.dir / "suite.options").write_text("suite.EchoRequest.note max_size:9\n")
             self.check("make")
             self.assertIn("char note[9];", header.read_text())
+
+    def test_unbounded_requests(self) -> None:
+        (self.dir / "svc.proto").write_text("""syntax = "proto3"; package svc;
+            message Text { uint32 a = 1; string text = 2; }
+            message Data { bytes data = 1; }
+            message List { repeated uint32 list = 1; }
+            message Nested { Data inner = 1; }
+            message Recursive { Recursive next = 1; }
+            message Loop { Recursive start = 1; }
+            message Bounded { string text = 1; repeated uint32 list = 2; }
+            message Response { string text = 1; }
+            service S {
+              rpc A(Text) returns (Response);
+              rpc B(Data) returns (Response);
+              rpc C(List) returns (Response);
+              rpc D(Nested) returns (Response);
+              rpc E(Loop) returns (Response);
+              rpc F(Bounded) returns (Response);
+            }""")
+        (self.dir / "svc.options").write_text("svc.Bounded.text max_size:8\nsvc.Bounded.list max_count:4\n")
+        (self.dir / "Makefile").write_text(
+            "NANORPC_PROTOS = svc\n"
+            f"include {ROOT}/nanorpc.mk\n"
+            "server.o: $(NANORPC_GEN_C) $(NANORPC_GEN_H)\n"
+            "\tgcc $(CFLAGS) -c build/svc.rpc.server.c -o $@ $(NANORPC_INC)\n"
+        )
+
+        result = self.run_in_dir("make", "server.o")
+        self.assertNotEqual(result.returncode, 0)
+        for error in ["svc.Text", "svc.Data", "svc.List", "svc.Nested"]:
+            self.assertIn(f"{error} needs max_size or max_count", result.stderr)
+        for fields in ["check: text\"", "check: data\"", "check: list\"", "check: inner.data\""]:
+            self.assertIn(fields, result.stderr)
+        self.assertRegex(result.stderr, "svc.Loop contains itself.*check: start.next")
+        self.assertNotIn("svc.Bounded needs", result.stderr)
+        self.assertNotIn("svc.Response needs", result.stderr)
+
+        self.check("make", "server.o", "CFLAGS=-DNANORPC_ALLOW_UNBOUNDED_REQUESTS")
 
     @unittest.skipUnless(shutil.which("cmake"), "cmake is not installed")
     def test_cmake(self) -> None:

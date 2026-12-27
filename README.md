@@ -50,8 +50,14 @@ message DeviceCommand {
 }
 
 message DeviceRequest {
+  enum Schema {
+    MISSING = 0;
+    CURRENT = 1793626714; // Fingerprint of the service
+  }
+
   uint32 id = 1;
   bool stop_on_error = 2;
+  Schema schema = 3;
   repeated DeviceCommand commands = 4;
 }
 
@@ -74,6 +80,8 @@ Batch rules:
 - A failing command gets its error code in its `status` and no payload.
 - With `stop_on_error` set, the commands after the first failure are skipped and get `ECANCELED`.
 - The response `status` is the first error in the batch, or `OK`. An empty batch returns `EINVAL`.
+- `schema` must be `CURRENT`, or the server answers `EPROTO` and runs nothing. This
+  protects a device from clients that were generated from another version of the proto.
 - If the request can't be decoded (`EBADMSG`) or the response doesn't fit in the
   buffer (`EMSGSIZE`), the server sends a response that carries only a status.
   With `EMSGSIZE` the commands have already run, so don't blindly retry.
@@ -253,10 +261,15 @@ For string fields in responses without a nanopb `max_size`, set
 it must stay valid and unchanged until `handle()` returns.
 
 String and bytes fields in requests need a `max_size` in your `.options` file
-(`device.options`), otherwise their content is dropped. Setting `.funcs.decode`
-has no effect, as the request is cleared before decoding. The alternative is
-nanopb's `callback_function` message option. The whole batch is decoded before
-the first handler runs, so such a callback has to store the data of every command.
+(`device.options`), and repeated fields a `max_count`. Otherwise their content would
+be dropped, so the generated server doesn't compile and names the message. Requests
+can't contain messages that contain themselves, for the same reason.
+
+The alternative is nanopb's `callback_function` message option, together with
+`-DNANORPC_ALLOW_UNBOUNDED_REQUESTS` to turn that error off. The whole batch is
+decoded before the first handler runs, so such a callback has to store the data of
+every command. Setting `.funcs.decode` has no effect, as the request is cleared before
+decoding.
 
 ## Client (Python)
 
@@ -267,7 +280,7 @@ submodule:
 import device_pb2
 from device import rpc_pb2
 
-req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True)
+req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True, schema=rpc_pb2.DeviceRequest.CURRENT)
 req.commands.add().read_register.address = 0x1008
 req.commands.add().reset.code = device_pb2.HARD
 
@@ -312,6 +325,7 @@ has several services, pick one with `service="Device"`.
   `xmlrpc.client.ResponseError`.
 - **`xmlrpc.client.MultiCall`** works and sends all calls as one batch. A batch
   larger than `--max-count` raises `Fault` with `EBADMSG`, and none of it runs.
+- A device generated from another version of the proto raises `Fault` with `EPROTO`.
 - `system.listMethods()`, `with` blocks and `proxy("close")()` work too.
 
 `make run CLIENT=client_xmlrpc.py` in `examples/device` runs an example.
@@ -335,8 +349,9 @@ uv run nanorpc.py <src.proto> [-o DIR] [-I DIR]... [-c] [-m N]
 ## Limitations
 
 - Only proto3 syntax is supported.
-- Client and server must be generated from the same proto. Adding, removing or
-  reordering methods changes the wire format.
+- Client and server must be generated from the same proto. Any change to the methods,
+  messages or enums of a service changes its `schema`, and the server rejects clients
+  with another one. Comments and options can differ.
 - Streaming methods aren't supported.
 - Every service needs at least one method.
 - Method names must not become C keywords in snake_case, such as `Register` or `Switch`.
@@ -353,6 +368,9 @@ make -C tests
 This needs `make`, `gcc` with the address and undefined behavior sanitizers, and
 uv. The C tests run twice, the second time with `-fshort-enums` as on bare-metal ARM.
 The CMake test is skipped if `cmake` is not installed.
+
+`make -C tests arm` compiles the C code for Cortex-M0 and M4 with
+`arm-none-eabi-gcc`. GitHub runs all of this for pull requests and `main`.
 
 ## Layout
 
