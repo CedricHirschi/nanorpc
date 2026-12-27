@@ -7,9 +7,7 @@
 # dependencies = ["protobuf"]
 # ///
 import pathlib
-import socket
 import sys
-from typing import Protocol
 
 # Generated modules live in build/
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "build"))
@@ -17,6 +15,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent / "build"))
 import device_pb2
 import nanorpc_pb2
 from device import rpc_pb2
+
+from transport import RPCInterface, TCPRPCInterface
 
 req = rpc_pb2.DeviceRequest(id=42, stop_on_error=True)
 
@@ -33,33 +33,6 @@ print(req)
 print()
 
 payload = req.SerializeToString()
-
-
-class RPCInterface(Protocol):
-    def request(self, payload: bytes) -> bytes:
-        """Send one whole request and return the whole response."""
-        ...
-
-
-class TCPRPCInterface:
-    def __init__(self, host: str, port: int) -> None:
-        self.host = host
-        self.port = port
-
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.sock.connect((self.host, self.port))
-
-    def request(self, payload: bytes) -> bytes:
-        self.sock.sendall(payload)
-        # The server reads until EOF, so mark the end of the request
-        self.sock.shutdown(socket.SHUT_WR)
-
-        # The server closes the connection after one response, so read until EOF
-        chunks = []
-        while chunk := self.sock.recv(4096):
-            chunks.append(chunk)
-        return b"".join(chunks)
-
 
 intf: RPCInterface = TCPRPCInterface("localhost", 12345)
 response = intf.request(payload)
