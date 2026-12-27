@@ -141,6 +141,44 @@ class BuildTest(TempDirTest):
             self.check("make")
             self.assertIn("char note[9];", header.read_text())
 
+    def test_unbounded_requests(self) -> None:
+        (self.dir / "svc.proto").write_text("""syntax = "proto3"; package svc;
+            message Text { uint32 a = 1; string text = 2; }
+            message Data { bytes data = 1; }
+            message List { repeated uint32 list = 1; }
+            message Nested { Data inner = 1; }
+            message Recursive { Recursive next = 1; }
+            message Loop { Recursive start = 1; }
+            message Bounded { string text = 1; repeated uint32 list = 2; }
+            message Response { string text = 1; }
+            service S {
+              rpc A(Text) returns (Response);
+              rpc B(Data) returns (Response);
+              rpc C(List) returns (Response);
+              rpc D(Nested) returns (Response);
+              rpc E(Loop) returns (Response);
+              rpc F(Bounded) returns (Response);
+            }""")
+        (self.dir / "svc.options").write_text("svc.Bounded.text max_size:8\nsvc.Bounded.list max_count:4\n")
+        (self.dir / "Makefile").write_text(
+            "NANORPC_PROTOS = svc\n"
+            f"include {ROOT}/nanorpc.mk\n"
+            "server.o: $(NANORPC_GEN_C) $(NANORPC_GEN_H)\n"
+            "\tgcc $(CFLAGS) -c build/svc.rpc.server.c -o $@ $(NANORPC_INC)\n"
+        )
+
+        result = self.run_in_dir("make", "server.o")
+        self.assertNotEqual(result.returncode, 0)
+        for error in ["svc.Text", "svc.Data", "svc.List", "svc.Nested"]:
+            self.assertIn(f"{error} needs max_size or max_count", result.stderr)
+        for fields in ["check: text\"", "check: data\"", "check: list\"", "check: inner.data\""]:
+            self.assertIn(fields, result.stderr)
+        self.assertRegex(result.stderr, "svc.Loop contains itself.*check: start.next")
+        self.assertNotIn("svc.Bounded needs", result.stderr)
+        self.assertNotIn("svc.Response needs", result.stderr)
+
+        self.check("make", "server.o", "CFLAGS=-DNANORPC_ALLOW_UNBOUNDED_REQUESTS")
+
     @unittest.skipUnless(shutil.which("cmake"), "cmake is not installed")
     def test_cmake(self) -> None:
         # Protos in another folder than the CMakeLists.txt

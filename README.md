@@ -261,10 +261,15 @@ For string fields in responses without a nanopb `max_size`, set
 it must stay valid and unchanged until `handle()` returns.
 
 String and bytes fields in requests need a `max_size` in your `.options` file
-(`device.options`), otherwise their content is dropped. Setting `.funcs.decode`
-has no effect, as the request is cleared before decoding. The alternative is
-nanopb's `callback_function` message option. The whole batch is decoded before
-the first handler runs, so such a callback has to store the data of every command.
+(`device.options`), and repeated fields a `max_count`. Otherwise their content would
+be dropped, so the generated server doesn't compile and names the message. Requests
+can't contain messages that contain themselves, for the same reason.
+
+The alternative is nanopb's `callback_function` message option, together with
+`-DNANORPC_ALLOW_UNBOUNDED_REQUESTS` to turn that error off. The whole batch is
+decoded before the first handler runs, so such a callback has to store the data of
+every command. Setting `.funcs.decode` has no effect, as the request is cleared before
+decoding.
 
 ## Client (Python)
 

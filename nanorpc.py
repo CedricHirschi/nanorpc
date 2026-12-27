@@ -94,6 +94,21 @@ def fingerprint(service_name: str, methods: dict[str, tuple[str, str]], types: d
     return int.from_bytes(digest[:4], "big") & 0x7FFFFFFF or 1
 
 
+def variable_size_fields(name: str, types: dict, path: str = "", parents: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
+    # Paths of the fields that need a limit, and of those that contain their own message
+    unlimited, recursive = [], []
+    for field in types[name].field:
+        if field.label == field.LABEL_REPEATED or field.type in (field.TYPE_STRING, field.TYPE_BYTES):
+            unlimited.append(path + field.name)
+        if field.type_name in (*parents, name):
+            recursive.append(path + field.name)
+        elif field.type == field.TYPE_MESSAGE:
+            nested = variable_size_fields(field.type_name, types, f"{path}{field.name}.", (*parents, name))
+            unlimited += nested[0]
+            recursive += nested[1]
+    return unlimited, recursive
+
+
 def generate_server_h(this_package: str, services: dict[str, dict[str, tuple[str, str]]], source: str, pb_header: str) -> str:
     prefix = c_name(this_package)
 
@@ -140,13 +155,31 @@ def generate_server_h(this_package: str, services: dict[str, dict[str, tuple[str
     return h
 
 
-def generate_server_c(this_package: str, services: dict[str, dict[str, tuple[str, str]]], source: str, server_header: str) -> str:
+def generate_server_c(this_package: str, services: dict[str, dict[str, tuple[str, str]]], types: dict, source: str, server_header: str) -> str:
     prefix = c_name(this_package)
 
     c = ""
     c += generated_header(source)
     c += "#include <errno.h>\n\n"
     c += f"#include \"{server_header}\"\n\n"
+
+    checks = ""
+    for request in dict.fromkeys(request for methods in services.values() for request, _ in methods.values()):
+        unlimited, recursive = variable_size_fields(request, types)
+        name = request.lstrip(".")
+        if recursive:
+            checks += f"#error \"{name} contains itself, which requests don't support, check: {', '.join(recursive)}\"\n"
+        elif unlimited:
+            # nanopb only defines <message>_size if every field has a maximum size
+            checks += f"#ifndef {c_name(request)}_size\n"
+            checks += f"#error \"{name} needs max_size or max_count in a .options file, check: {', '.join(unlimited)}\"\n"
+            checks += "#endif\n"
+    if checks:
+        c += "// Fields without a maximum size are dropped when a request is decoded, unless nanopb's\n"
+        c += "// callback_function option handles them\n"
+        c += "#ifndef NANORPC_ALLOW_UNBOUNDED_REQUESTS\n"
+        c += checks
+        c += "#endif\n\n"
 
     for service_name, methods in services.items():
         service = f"{prefix}_{service_name}"
@@ -328,14 +361,15 @@ def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str
         outputs.extend([output_server_h, output_server_c])
     print(f"Writing to {', '.join(o.name for o in outputs)}")
 
-    r, r_options = generate_rpc_proto_options(syntax, this_package, fd, services, collect_types(fds), max_count)
+    types = collect_types(fds)
+    r, r_options = generate_rpc_proto_options(syntax, this_package, fd, services, types, max_count)
 
     output_proto.write_text(r)
     output_options.write_text(r_options)
 
     if generate_c:
         output_server_h.write_text(generate_server_h(this_package, services, input_proto.name, output_proto.with_suffix(".pb.h").name))
-        output_server_c.write_text(generate_server_c(this_package, services, input_proto.name, output_server_h.name))
+        output_server_c.write_text(generate_server_c(this_package, services, types, input_proto.name, output_server_h.name))
 
 
 if __name__ == "__main__":
