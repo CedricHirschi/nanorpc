@@ -18,6 +18,7 @@ enum Status {
   ENODEV = 19;
   EINVAL = 22;
   ERANGE = 34;
+  EPROTO = 71;
   EBADMSG = 74;
   EMSGSIZE = 90;
   ENOTSUP = 95;

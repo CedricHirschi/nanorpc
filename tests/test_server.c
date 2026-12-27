@@ -44,6 +44,7 @@ static void begin(bool stop_on_error) {
   req = (suite_rpc_SuiteRequest)suite_rpc_SuiteRequest_init_zero;
   req.id = 7;
   req.stop_on_error = stop_on_error;
+  req.schema = suite_rpc_SuiteRequest_Schema_CURRENT;
 }
 
 static void add_run(int rc) {
@@ -226,6 +227,31 @@ static void test_bad_request(void) {
   assert(res.results_count == 0);
 }
 
+static void check_other_schema(void) {
+  respond(sizeof(tx));
+  assert(calls == 0);
+  assert(res.status == nanorpc_Status_EPROTO);
+  assert(res.results_count == 0);
+}
+
+static void test_other_schema(void) {
+  static const uint8_t bad_command[] = {0x22, 1, 0xff};
+
+  begin(false);
+  add_run(0);
+  req.schema = suite_rpc_SuiteRequest_Schema_CURRENT ^ 1;
+  encode();
+  check_other_schema();
+
+  // Still reported if the commands of the other schema can't be decoded
+  append(bad_command, sizeof(bad_command));
+  check_other_schema();
+
+  req.schema = suite_rpc_SuiteRequest_Schema_MISSING;
+  encode();
+  check_other_schema();
+}
+
 static void test_small_buffer(void) {
   begin(false);
   add_run(0);
@@ -252,6 +278,7 @@ int main(void) {
   test_unsupported();
   test_empty_batch();
   test_bad_request();
+  test_other_schema();
   test_small_buffer();
 
   printf("test_server: all passed (%zu-byte Status)\n", sizeof(nanorpc_Status));

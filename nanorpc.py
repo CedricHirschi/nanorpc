@@ -10,6 +10,7 @@ import pathlib
 import sys
 import tempfile
 import argparse
+import hashlib
 import re
 
 from google.protobuf import descriptor_pb2
@@ -35,7 +36,7 @@ def generated_header(source: str, comment: str = "//") -> str:
 # REUSE-IgnoreEnd
 
 
-def load_file(src: pathlib.Path, includes: list[str]) -> descriptor_pb2.FileDescriptorProto:
+def load_file(src: pathlib.Path, includes: list[str]) -> descriptor_pb2.FileDescriptorSet:
     with tempfile.TemporaryDirectory() as tmp:
         desc = pathlib.Path(tmp) / "desc.pb"
         rc = protoc.main([
@@ -46,7 +47,51 @@ def load_file(src: pathlib.Path, includes: list[str]) -> descriptor_pb2.FileDesc
             sys.exit(f"protoc failed on {src}")
         fds = descriptor_pb2.FileDescriptorSet()
         fds.ParseFromString(desc.read_bytes())
-    return fds.file[-1]
+    return fds
+
+
+def collect_types(fds: descriptor_pb2.FileDescriptorSet) -> dict[str, descriptor_pb2.DescriptorProto | descriptor_pb2.EnumDescriptorProto]:
+    types = {}
+
+    def add(scope: str, messages, enums) -> None:
+        for enum in enums:
+            types[f"{scope}.{enum.name}"] = enum
+        for message in messages:
+            types[f"{scope}.{message.name}"] = message
+            add(f"{scope}.{message.name}", message.nested_type, message.enum_type)
+
+    for file in fds.file:
+        add(f".{file.package}" if file.package else "", file.message_type, file.enum_type)
+    return types
+
+
+def fingerprint(service_name: str, methods: dict[str, tuple[str, str]], types: dict) -> int:
+    # Covers everything that decides which command runs and what its values mean,
+    # but not comments and options. Must not depend on the protoc version.
+    lines = [service_name]
+    pending = []
+    for name, (request, response) in methods.items():
+        lines.append(f"{name} {request} {response}")
+        pending += [request, response]
+
+    seen = set()
+    while pending:
+        name = pending.pop(0)
+        if name in seen:
+            continue
+        seen.add(name)
+
+        if isinstance(types[name], descriptor_pb2.EnumDescriptorProto):
+            lines += [f"{name} {v.name} {v.number}" for v in types[name].value]
+            continue
+        for field in types[name].field:
+            lines.append(f"{name} {field.name} {field.number} {field.label} {field.type} {field.type_name}")
+            if field.type_name:
+                pending.append(field.type_name)
+
+    digest = hashlib.sha256("\n".join(lines).encode()).digest()
+    # Fits a positive enum value, 0 means that the client did not set it
+    return int.from_bytes(digest[:4], "big") & 0x7FFFFFFF or 1
 
 
 def generate_server_h(this_package: str, services: dict[str, dict[str, tuple[str, str]]], source: str, pb_header: str) -> str:
@@ -82,7 +127,7 @@ def generate_server_h(this_package: str, services: dict[str, dict[str, tuple[str
 
         h += "// Decodes rx, runs all commands and encodes the response into tx.\n"
         h += "// Returns 0 when tx holds a response to send, also for failed requests\n"
-        h += "// (EBADMSG, EMSGSIZE in its status), or -EMSGSIZE if not even that fits.\n"
+        h += "// (EBADMSG, EPROTO, EMSGSIZE in its status), or -EMSGSIZE if not even that fits.\n"
         h += f"int {service}_handle(const {service}_ops *ops, void *ctx,\n"
         h += f"{' ' * (len(service) + 12)}{service}_workspace *ws,\n"
         h += f"{' ' * (len(service) + 12)}const uint8_t *rx, size_t rx_len,\n"
@@ -145,6 +190,10 @@ def generate_server_c(this_package: str, services: dict[str, dict[str, tuple[str
         c += f"  *req = ({request}){request}_init_zero;\n"
         c += f"  *res = ({response}){response}_init_zero;\n\n"
         c += f"  int rc = nanorpc_decode(rx, rx_len, {request}_fields, req);\n"
+        c += "  // The schema comes before the commands, so it is known even if those can not be decoded\n"
+        c += f"  if (req->schema != {request}_Schema_CURRENT && (rc == 0 || req->schema != {request}_Schema_MISSING)) {{\n"
+        c += f"    return {service}_encode_status(res, nanorpc_Status_EPROTO, tx, tx_cap, tx_len);\n"
+        c += "  }\n"
         c += "  if (rc != 0) {\n"
         c += f"    return {service}_encode_status(res, nanorpc_status_from_errno(rc), tx, tx_cap, tx_len);\n"
         c += "  }\n\n"
@@ -178,7 +227,7 @@ def generate_server_c(this_package: str, services: dict[str, dict[str, tuple[str
     return c
 
 
-def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb2.FileDescriptorProto, services: dict[str, dict[str, tuple[str, str]]], max_count: int) -> tuple[str, str]:
+def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb2.FileDescriptorProto, services: dict[str, dict[str, tuple[str, str]]], types: dict, max_count: int) -> tuple[str, str]:
     r = generated_header(fd.name) + "\n"
     r_options = generated_header(fd.name, "#")
 
@@ -207,8 +256,14 @@ def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb
         r += "}\n\n"
 
         r += f"message {service_name}Request {{\n"
+        r += "  // Fingerprint of the service. The server only accepts CURRENT.\n"
+        r += "  enum Schema {\n"
+        r += "    MISSING = 0;\n"
+        r += f"    CURRENT = {fingerprint(service_name, service, types)};\n"
+        r += "  }\n\n"
         r += "  uint32 id = 1;\n"
         r += "  bool stop_on_error = 2;\n"
+        r += "  Schema schema = 3;\n"
         r += "  repeated " + service_name + "Command commands = 4;\n"
         r += "}\n\n"
 
@@ -241,7 +296,8 @@ def generate_rpc_proto_options(syntax: str, this_package: str, fd: descriptor_pb
     return r, r_options
 
 def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str], generate_c: bool, max_count: int) -> None:
-    fd = load_file(input_proto, includes)
+    fds = load_file(input_proto, includes)
+    fd = fds.file[-1]
 
     package = fd.package
     syntax = fd.syntax
@@ -272,7 +328,7 @@ def main(input_proto: pathlib.Path, output_dir: pathlib.Path, includes: list[str
         outputs.extend([output_server_h, output_server_c])
     print(f"Writing to {', '.join(o.name for o in outputs)}")
 
-    r, r_options = generate_rpc_proto_options(syntax, this_package, fd, services, max_count)
+    r, r_options = generate_rpc_proto_options(syntax, this_package, fd, services, collect_types(fds), max_count)
 
     output_proto.write_text(r)
     output_options.write_text(r_options)

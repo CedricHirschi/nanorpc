@@ -7,6 +7,7 @@
 # dependencies = ["grpcio-tools", "protobuf"]
 # ///
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -72,6 +73,40 @@ class GeneratorTest(TempDirTest):
         result = self.generate(proto, "-I", "inc")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('import "types.proto";', (self.dir / "svc.rpc.proto").read_text())
+
+
+    def test_fingerprint(self) -> None:
+        types = """syntax = "proto3"; package types;
+            enum Mode { OFF = 0; ON = 1; }
+            message Inner { uint32 address = 1; uint32 value = 2; Inner next = 3; }"""
+        proto = """syntax = "proto3"; import "types.proto";
+            message Q { types.Inner inner = 1; types.Mode mode = 2; }
+            message R { uint32 a = 1; }
+            service S { rpc A(Q) returns (R); rpc B(Q) returns (R); }"""
+
+        def fingerprint(types: str, proto: str) -> str:
+            (self.dir / "types.proto").write_text(types)
+            result = self.generate(proto)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return re.search(r"CURRENT = (\d+);", (self.dir / "svc.rpc.proto").read_text())[1]
+
+        base = fingerprint(types, proto)
+        with self.subTest("Unrelated changes"):
+            self.assertEqual(fingerprint(types + "// Comment\nmessage Unused {}", proto), base)
+            self.assertEqual(fingerprint(types, proto.replace("uint32 a = 1", "uint32 a = 1 [deprecated = true]")), base)
+
+        changed = {
+            "method inserted": (types, proto.replace("rpc A", "rpc C(Q) returns (R); rpc A")),
+            "methods swapped": (types, proto.replace("rpc A", "rpc X").replace("rpc B", "rpc A").replace("rpc X", "rpc B")),
+            "field type": (types, proto.replace("uint32 a", "sint32 a")),
+            "field repeated": (types, proto.replace("uint32 a", "repeated uint32 a")),
+            "imported field number": (types.replace("value = 2", "value = 4"), proto),
+            "imported fields swapped": (types.replace("address = 1", "value = 1").replace("value = 2", "address = 2"), proto),
+            "imported enum value": (types.replace("ON = 1", "ON = 2"), proto),
+        }
+        for name, protos in changed.items():
+            with self.subTest(name):
+                self.assertNotEqual(fingerprint(*protos), base)
 
 
 class BuildTest(TempDirTest):

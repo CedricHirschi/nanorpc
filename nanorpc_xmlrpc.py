@@ -108,7 +108,7 @@ class ServerProxy:
     def __send(self, commands):
         """Sends one batch and returns a value or a Fault for each command."""
         self.__id = self.__id % 0xFFFFFFFF + 1
-        request = self.__request_type(id=self.__id, commands=commands)
+        request = self.__request_type(id=self.__id, schema=self.__request_type.CURRENT, commands=commands)
         try:
             response = self.__response_type.FromString(self.__transport.request(request.SerializeToString()))
         except DecodeError as e:
@@ -118,7 +118,8 @@ class ServerProxy:
         if response.id != self.__id and (response.id != 0 or response.status == 0):
             raise ResponseError(f"expected response {self.__id}, got {response.id}")
         if response.status != 0 and not response.results:
-            raise self.__fault(response.status)
+            mismatch = response.status == self.__status.values_by_name["EPROTO"].number
+            raise self.__fault(response.status, "client and device were generated from different protos" if mismatch else None)
         if len(response.results) != len(commands):
             raise ResponseError(f"expected {len(commands)} results, got {len(response.results)}")
         return [self.__result(c.WhichOneof("op"), r) for c, r in zip(commands, response.results)]
