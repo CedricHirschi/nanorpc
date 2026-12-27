@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Zlib
 
 BUILD = build
+ARM_CC = arm-none-eabi-gcc
 
 NANORPC_PROTOS = suite common
 NANORPC_BUILD = $(BUILD)
@@ -26,7 +27,13 @@ $(BUILD)/rpc_stdio: rpc_stdio.c
 $(BUILD)/test_server $(BUILD)/test_server_short_enums $(BUILD)/rpc_stdio: $(SRC) $(NANORPC_DIR)/nanorpc.h $(NANORPC_GEN_H)
 	gcc $(CFLAGS) -o $@ $(filter %.c,$^) $(NANORPC_INC)
 
-.PHONY: test clean
+# Only compiles, to catch warnings and missing definitions on bare-metal ARM
+arm: $(BUILD)/arm-cortex-m0.o $(BUILD)/arm-cortex-m4.o
+
+$(BUILD)/arm-%.o: $(SRC) $(NANORPC_DIR)/nanorpc.h $(NANORPC_GEN_H)
+	$(ARM_CC) -mcpu=$* -mthumb -Os -Wall -Wextra -Werror -r -nostdlib -o $@ $(filter %.c,$^) $(NANORPC_INC)
+
+.PHONY: test arm clean
 
 clean:
 	rm -rf $(BUILD)

@@ -354,6 +354,9 @@ This needs `make`, `gcc` with the address and undefined behavior sanitizers, and
 uv. The C tests run twice, the second time with `-fshort-enums` as on bare-metal ARM.
 The CMake test is skipped if `cmake` is not installed.
 
+`make -C tests arm` compiles the C code for Cortex-M0 and M4 with
+`arm-none-eabi-gcc`. GitHub runs all of this for pull requests and `main`.
+
 ## Layout
 
 | Path | |

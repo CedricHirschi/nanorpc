@@ -57,3 +57,6 @@ for result in res.results:
             print(f"    Reset code: {device_pb2.ResetCode.Name(inner.code)}")
             print(f"    Reset timestamp: {inner.timestamp}")
             print(f"    Reset reason: {inner.reason}")
+
+if res.status != nanorpc_pb2.OK:
+    sys.exit(1)
