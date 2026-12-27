@@ -279,6 +279,46 @@ for result in res.results:
     print(result.status, result.WhichOneof("op"))
 ```
 
+### In place of XML-RPC
+
+`nanorpc_xmlrpc.py` lets scripts written for `xmlrpc.client.ServerProxy` talk to
+nanorpc devices. Only the line that creates the proxy changes:
+
+```python
+from device import rpc_pb2
+from nanorpc_xmlrpc import ServerProxy
+
+# proxy = xmlrpc.client.ServerProxy("http://192.168.1.5:8080")
+proxy = ServerProxy(rpc_pb2, transport)
+
+proxy.write_register(0x1004, 0x1234)
+value = proxy.read_register(0x1008)
+```
+
+`transport` is any object with `request(payload: bytes) -> bytes`. The file needs
+only `protobuf`; put it and the generated modules on the Python path. If the proto
+has several services, pick one with `service="Device"`.
+
+- **Names:** `read_register` and `ReadRegister` both work.
+- **Arguments** are positional, in the order the fields are written in the
+  `.proto`. All of them are required. Dicts fill nested messages, lists fill
+  repeated fields, and enums take a number or a name.
+- **Results:** no fields return `None`, one field returns its value, several
+  return a dict. Nested messages are dicts, enums are numbers and `bytes` are
+  `xmlrpc.client.Binary`.
+- **Errors** raise `xmlrpc.client.Fault` with the `nanorpc.Status` number and
+  name, such as `Fault(16, "EBUSY")`. Unknown methods (`ENOTSUP`) and bad arguments
+  (`EINVAL`) are not sent. A response that doesn't fit the request raises
+  `xmlrpc.client.ResponseError`.
+- **`xmlrpc.client.MultiCall`** works and sends all calls as one batch. A batch
+  larger than `--max-count` raises `Fault` with `EBADMSG`, and none of it runs.
+- `system.listMethods()`, `with` blocks and `proxy("close")()` work too.
+
+`make run CLIENT=client_xmlrpc.py` in `examples/device` runs an example.
+
+XML-RPC integers are signed, so scripts may pass `-1` for `0xFFFFFFFF`. `uint32`
+fields reject negative numbers with `EINVAL`.
+
 ## Generator options
 
 ```
@@ -321,11 +361,12 @@ The CMake test is skipped if `cmake` is not installed.
 | `nanorpc.py` | Generator |
 | `nanorpc.c`, `nanorpc.h` | C runtime: batching, status mapping, encode/decode helpers |
 | `nanorpc.proto` | Shared `Status` enum |
+| `nanorpc_xmlrpc.py` | Python client that works like `xmlrpc.client.ServerProxy` |
 | `nanorpc.mk` | Include file for Makefiles |
 | `CMakeLists.txt` | CMake support |
 | `nanopb/` | nanopb (git submodule) |
-| `examples/device/` | TCP server in C and Python client |
-| `tests/` | Tests for the C code, the generator, `nanorpc.mk` and CMake |
+| `examples/device/` | TCP server in C and Python clients |
+| `tests/` | Tests for the C code, the generator, the XML-RPC style client, `nanorpc.mk` and CMake |
 | `LICENSE`, `LICENSES/` | License texts |
 
 ## License
