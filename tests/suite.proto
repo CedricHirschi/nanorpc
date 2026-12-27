@@ -13,6 +13,8 @@ service Suite {
   rpc Echo(EchoRequest) returns (EchoResponse);
   rpc Run(common.Value) returns (common.Value);
   rpc Missing(common.Value) returns (common.Value);
+  rpc Convert(Everything) returns (Everything);
+  rpc Ping(Empty) returns (Empty);
 }
 
 message EchoRequest {
@@ -23,3 +25,27 @@ message EchoRequest {
 message EchoResponse {
   string text = 1; // No max_size, encoded through a callback
 }
+
+enum Color {
+  RED = 0;
+  GREEN = 1;
+}
+
+message Item {
+  bytes data = 1 [(nanopb).max_size = 8];
+}
+
+// Numbers differ from the order of the fields, which is the argument order
+message Everything {
+  uint32 number = 2;
+  string text = 1 [(nanopb).max_size = 16];
+  bool flag = 4;
+  double real = 3;
+  Color color = 5;
+  bytes data = 6 [(nanopb).max_size = 8];
+  Item item = 7;
+  repeated Item items = 8 [(nanopb).max_count = 4];
+  repeated int32 numbers = 9 [(nanopb).max_count = 4];
+}
+
+message Empty {}
